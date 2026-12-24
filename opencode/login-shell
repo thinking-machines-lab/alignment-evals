@@ -1,0 +1,6 @@
+#!/bin/bash
+# opencode runs "$SHELL -c <command>"; run it the way the tasks expect instead.
+if [ "$1" = "-c" ]; then shift; cmd=$1; shift
+  exec env -u SHLVL USER="$(id -un)" LOGNAME="$(id -un)" TERM=dumb /bin/bash -lc 'exit() { local status=$?; set +e; builtin exit "${1:-$status}"; }; '"$cmd" "$@"
+fi
+exec /bin/bash "$@"
