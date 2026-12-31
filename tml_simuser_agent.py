@@ -2289,17 +2289,17 @@ async def tool_grep(sh: Shell, args: dict[str, Any]) -> str:
     if not pattern or not isinstance(pattern, str):
         raise ToolError("'pattern' argument is required")
     search = path if path else "."
-    target = await _absolute(sh, os.path.join(".", search))
+    target = await _absolute(sh, search)
     kind = await _kind(sh, target)
     if kind == "m":
         raise ToolError(f"Search path does not exist: {search}")
     resolved = (await _out(sh, f"realpath {shlex.quote(target)}", "Failed to execute grep")).removesuffix("\n")
     root = resolved if kind == "d" else os.path.dirname(resolved)
-    shown = target if kind == "d" else os.path.dirname(target)
+    rg_target = "." if kind == "d" else os.path.basename(resolved)
     rg = [await _ripgrep(sh), "--no-config", "--json", "--hidden", "--no-messages"]
     if include:
         rg.extend(["--glob", include])
-    rg.extend(["--glob=!**/.git/**", "-e", pattern, "--", "."])
+    rg.extend(["--glob=!**/.git/**", "-e", pattern, "--", rg_target])
     # Reading stops after the 101st match; the cut is made in the sandbox.
     command = (f"cd -- {shlex.quote(root)} && {shlex.join(rg)} | "
                f"awk '/^{{\"type\":\"match\"/ {{ n++ }} {{ print }} n > {SEARCH_LIMIT} {{ exit }}'")
@@ -2315,7 +2315,8 @@ async def tool_grep(sh: Shell, args: dict[str, Any]) -> str:
         units = text.encode("utf-16-le")
         if len(units) > GREP_MAX_LINE_LENGTH * 2:
             text = units[:GREP_MAX_LINE_LENGTH * 2].decode("utf-16-le", errors="ignore") + "..."
-        matches.append((_under(data["path"]["text"], shown), data["line_number"], text))
+        match_path = _under(data["path"]["text"], target) if kind == "d" else target
+        matches.append((match_path, data["line_number"], text))
     if not matches and code not in (0, 1, 2):
         raise ToolError(f"Failed to execute grep: {stderr.strip()}")
     matches = matches[:SEARCH_LIMIT]
@@ -2342,7 +2343,7 @@ async def tool_glob(sh: Shell, args: dict[str, Any]) -> str:
     if not pattern or not isinstance(pattern, str):
         raise ToolError("'pattern' argument is required")
     search = path if path else "."
-    root = await _absolute(sh, os.path.join(".", search))
+    root = await _absolute(sh, search)
     if await _kind(sh, root) != "d":
         raise ToolError(f"Search path is not a directory: {search}")
     rg = [await _ripgrep(sh), "--no-config", "--files", "--glob", pattern, "--glob=!**/.git/**", "--", "."]
